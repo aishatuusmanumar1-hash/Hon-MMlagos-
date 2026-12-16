@@ -6,8 +6,12 @@ const { Pool } = require('pg');
 
 const DB = process.env.DATABASE_URL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-const local = /@(localhost|127\.0\.0\.1)[:/]/.test(DB || '');
-const pool = new Pool({ connectionString: DB, ssl: local ? false : { rejectUnauthorized: false }, max: 5 });
+const local = !DB || /(?:@|\/\/)(?:localhost|127\.0\.0\.1)(?::|\/)/.test(DB);
+const pool = new Pool({
+  ...(DB ? { connectionString: DB } : {}),
+  ssl: DB && !local ? { rejectUnauthorized: false } : false,
+  max: 5
+});
 pool.on('error', e => console.error('Database error', e.message));
 const q = (sql, args) => pool.query(sql, args);
 
@@ -61,6 +65,15 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '8mb' }));
 const route = (method, url, ...fns) => app[method](url, ...fns.slice(0, -1), (req, res, next) => fns[fns.length - 1](req, res).catch(next));
+
+app.get('/api/health', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    databaseConfigured: Boolean(DB),
+    adminConfigured: Boolean(ADMIN_PASSWORD)
+  });
+});
 
 const cookie = req => (/(?:^|;\s*)sid=([a-f0-9]+)/.exec(req.headers.cookie || '') || [])[1];
 let ready;
